@@ -3,7 +3,6 @@ package test.application.ai_study_with_love_1
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.ai.client.generativeai.GenerativeModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,16 +17,8 @@ sealed class ChatUiState {
 
 class ChatViewModel : ViewModel() {
 
-    private val apiKey = "AIzaSyAySyjFW28bonPgY8xnxjT3LQG49O90ptU"
-
-    private val generativeModel = GenerativeModel(
-        modelName = "gemini-2.5-flash",
-        apiKey = apiKey
-    )
-
-    private val chatSession = generativeModel.startChat(
-        history = listOf()
-    )
+    private val apiService = ClaudeApiService()
+    private val messages = mutableListOf<ApiMessage>()
 
     private val _uiState = MutableStateFlow<ChatUiState>(ChatUiState.Idle)
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
@@ -36,17 +27,20 @@ class ChatViewModel : ViewModel() {
         if (prompt.isBlank()) return
 
         _uiState.value = ChatUiState.Loading
+        messages.add(ApiMessage(role = "user", content = prompt))
 
         viewModelScope.launch {
-            try {
-                val response = chatSession.sendMessage(prompt)
-                val text = response.text ?: "No response received."
-                Log.d("ChatViewModel", "Response: $text")
-                _uiState.value = ChatUiState.Success(text)
-            } catch (e: Exception) {
-                Log.e("ChatViewModel", "Error: ${e.localizedMessage}")
-                _uiState.value = ChatUiState.Error(e.localizedMessage ?: "Unknown error")
-            }
+            apiService.sendMessage(messages = messages.toList())
+                .onSuccess { text ->
+                    messages.add(ApiMessage(role = "assistant", content = text))
+                    Log.d("ChatViewModel", "Response: $text")
+                    _uiState.value = ChatUiState.Success(text)
+                }
+                .onFailure { e ->
+                    messages.removeLast()
+                    Log.e("ChatViewModel", "Error: ${e.localizedMessage}")
+                    _uiState.value = ChatUiState.Error(e.localizedMessage ?: "Unknown error")
+                }
         }
     }
 }
